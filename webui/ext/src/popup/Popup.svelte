@@ -6,9 +6,9 @@
   import { Switch } from '@hister/components/ui/switch';
   import * as Card from '@hister/components/ui/card';
   import SettingsInput from '../options/SettingsInput.svelte';
-  import * as Tooltip from '@nogon/components/ui/tooltip';
-  import { SkipRuleActions, buildUrlSkipPattern, buildDomainSkipPattern } from '@nogon/components';
-  import { Settings, Sun, Moon, Save, Info, Check } from '@lucide/svelte';
+  import * as Tooltip from '@hister/components/ui/tooltip';
+  import { SkipRuleActions, buildUrlSkipPattern, buildDomainSkipPattern } from '@hister/components';
+  import { Settings, Sun, Moon, Save, Info, Check, ChevronDown, ChevronRight } from '@lucide/svelte';
   import { slide } from 'svelte/transition';
   import { ModeWatcher, toggleMode, mode } from 'mode-watcher';
   import { fetchAPI, syncServerCookies } from '../modules/network';
@@ -27,6 +27,7 @@
   let message = $state('');
   let messageType: 'success' | 'error' | 'info' = $state('success');
   let showSettings = $state(false);
+  let showAlwaysReindexSites = $state(false);
   let isPageSkipped = $state(false);
   let tabURL = $state('');
   let sourceTabURL = $state('');
@@ -475,31 +476,43 @@
       </div>
 
       <div class="space-y-1">
-        <Label
-          for="always-reindex-sites"
-          class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
+        <button
+          onclick={() => (showAlwaysReindexSites = !showAlwaysReindexSites)}
+          class="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
         >
-          Always reindex these sites
-        </Label>
-        <p class="font-outfit text-text-brand-muted text-xs">
-          One host per line. These sites are reindexed automatically even when "Index only once" is
-          enabled.
-        </p>
-        <Textarea
-          id="always-reindex-sites"
-          bind:value={alwaysReindexSites}
-          onchange={saveAlwaysReindexSites}
-          placeholder={'www.google.com\ngithub.com'}
-          rows={3}
-          class="bg-page-bg border-hister-indigo font-fira text-text-brand placeholder:text-text-brand-muted focus-visible:border-hister-coral min-h-16 w-full resize-y border-[3px] px-3 py-2 text-sm shadow-none transition-colors focus-visible:ring-0"
-        />
-        <Button
-          variant="outline"
-          onclick={addCurrentSite}
-          class="border-brutal-border font-outfit hover:border-hister-indigo h-8 w-full border-[3px] text-xs font-bold tracking-wide transition-all hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
-        >
-          Add this site
-        </Button>
+          {#if showAlwaysReindexSites}
+            <ChevronDown size={16} class="shrink-0" />
+          {:else}
+            <ChevronRight size={16} class="shrink-0" />
+          {/if}
+          <Label
+            for="always-reindex-sites"
+            class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
+          >
+            Always reindex these sites
+          </Label>
+        </button>
+        {#if showAlwaysReindexSites}
+          <p class="font-outfit text-text-brand-muted text-xs">
+            One host per line. These sites are reindexed automatically even when "Index only once" is
+            enabled.
+          </p>
+          <Textarea
+            id="always-reindex-sites"
+            bind:value={alwaysReindexSites}
+            onchange={saveAlwaysReindexSites}
+            placeholder={'www.google.com\ngithub.com'}
+            rows={3}
+            class="bg-page-bg border-hister-indigo font-fira text-text-brand placeholder:text-text-brand-muted focus-visible:border-hister-coral min-h-16 w-full resize-y border-[3px] px-3 py-2 text-sm shadow-none transition-colors focus-visible:ring-0"
+          />
+          <Button
+            variant="outline"
+            onclick={addCurrentSite}
+            class="border-brutal-border font-outfit hover:border-hister-indigo h-8 w-full border-[3px] text-xs font-bold tracking-wide transition-all hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
+          >
+            Add this site
+          </Button>
+        {/if}
       </div>
     </div>
 

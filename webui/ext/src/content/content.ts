@@ -12,6 +12,8 @@ const maximumPollInterval = 5 * 60 * 1000;
 const previewCheckInterval = 5 * 60 * 1000;
 const navigationDebounce = 1000;
 const supportedContentTypes = new Set(['text/html', 'application/xhtml+xml', 'text/plain']);
+const challengePollInterval = 2000;
+const challengeSelectors = ['[name="cf-turnstile-response"]'];
 
 type PageSnapshot = { state: PageState; data: PageData };
 type SubmissionResponse = { status?: string; status_code?: number; error?: string };
@@ -27,6 +29,7 @@ let skippedUrl: string | null = null;
 let started = false;
 let pageLeaving = false;
 let submissionNumber = 0;
+let challengeDetected = false;
 
 function isContextValid(): boolean {
   try {
@@ -38,6 +41,16 @@ function isContextValid(): boolean {
 
 function isSupportedPage(): boolean {
   return supportedContentTypes.has(document.contentType.split(';', 1)[0].trim().toLowerCase());
+}
+
+function isBotChallengePage(): boolean {
+  if (!challengeSelectors.some((s) => document.querySelector(s))) return false;
+  const title = document.title?.toLowerCase() ?? '';
+  return (
+    title.includes('just a moment') ||
+    title.includes('checking your browser') ||
+    title.includes('please wait')
+  );
 }
 
 function clearUpdateTimer() {
@@ -76,6 +89,11 @@ function capture(checkPreview = false): PageSnapshot | null {
   const url = getPageURL();
   if (url === skippedUrl) return null;
   skippedUrl = null;
+
+  if (isBotChallengePage()) {
+    challengeDetected = true;
+    return null;
+  }
 
   lastCaptureAt = Date.now();
   const state = extractPageState();
@@ -125,7 +143,10 @@ function update() {
   try {
     const snapshot = capture();
     if (snapshot) {
+      challengeDetected = false;
       submit(snapshot);
+    } else if (challengeDetected) {
+      pollInterval = challengePollInterval;
     } else {
       pollInterval = Math.min(pollInterval * 2, maximumPollInterval);
     }
@@ -247,6 +268,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   pendingHiddenSnapshot = null;
   skippedUrl = null;
   try {
+    if (isBotChallengePage()) {
+      sendResponse({ status: 'challenge_detected' });
+      scheduleUpdate(challengePollInterval);
+      return true;
+    }
     lastCaptureAt = Date.now();
     const state = extractPageState();
     const data = extractPageData(state);

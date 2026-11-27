@@ -13,7 +13,7 @@ const previewCheckInterval = 5 * 60 * 1000;
 const navigationDebounce = 1000;
 const supportedContentTypes = new Set(['text/html', 'application/xhtml+xml', 'text/plain']);
 const challengePollInterval = 2000;
-const challengeSelectors = ['[name="cf-turnstile-response"]'];
+const challengeSelectors = ['[name="cf-turnstile-response"]', 'script[src^="https://challenges.cloudflare.com/turnstile/"]'];
 
 type PageSnapshot = { state: PageState; data: PageData };
 type SubmissionResponse = { status?: string; status_code?: number; error?: string };

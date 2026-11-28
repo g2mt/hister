@@ -18,6 +18,8 @@ const challengeSelectors = [
   '[name="cf-turnstile-response"]', 'script[src^="https://challenges.cloudflare.com/turnstile/"]',
   // anubis
   'script[id^="anubis_"]',
+  // stackexchange
+  'script[src^="/cdn-cgi/challenge-platform"]',
 ];
 
 type PageSnapshot = { state: PageState; data: PageData };

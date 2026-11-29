@@ -209,6 +209,7 @@
   let disablePreviews = $state(false);
   let expandSnippets = $state(localStorage.getItem('hister-expanded-snippets') === 'true');
   const savedShowSuggestions = localStorage.getItem('hister-show-suggestions');
+  const enableAnimations = $state(localStorage.getItem('hister-enable-animations') !== 'false');
   let showSuggestionsOverride = $state<boolean | undefined>(
     savedShowSuggestions === 'true' ? true : savedShowSuggestions === 'false' ? false : undefined,
   );
@@ -1352,7 +1353,7 @@
   function startHeroAnimations() {
     cleanupAnimations();
 
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!enableAnimations || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       underlineEl?.style.setProperty('transform', 'scaleX(1)');
       return;
     }

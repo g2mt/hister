@@ -9,6 +9,7 @@
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import * as Dialog from '@nogon/components/ui/dialog';
   import { Search, TriangleAlert } from '@lucide/svelte';
+  import { Switch } from '@nogon/components/ui/switch';
   import { fetchConfig, resetConfig } from '#lib/api.js';
   import { redirectToAuth } from '#lib/auth-navigation.js';
   import SettingsField from '#lib/components/SettingsField.svelte';
@@ -69,6 +70,18 @@
   let message = $state(activityMessages.loading);
   let problem = $state('');
   let searchQuery = $state('');
+
+  // Client-side preferences stored in localStorage
+  let enableAnimations = $state(
+    typeof localStorage !== 'undefined' && localStorage.getItem('hister-enable-animations') !== 'false',
+  );
+
+  function toggleAnimations() {
+    enableAnimations = !enableAnimations;
+    try {
+      localStorage.setItem('hister-enable-animations', String(enableAnimations));
+    } catch {}
+  }
   const busy = $derived(workflow.phase === 'working');
   const denied = $derived(workflow.phase === 'denied');
   const needsReload = $derived(
@@ -995,6 +1008,28 @@
                             onUndoRemoval={undoRemoval}
                             onEdit={(edit) => update(field.path, edit)}
                           />{/if}
+                        {#if field.path === 'app.title'}
+                          <div
+                            class="flex items-center justify-between border-border-brand-muted border-b px-4 py-3 md:px-6"
+                          >
+                            <div class="min-w-0 flex-1">
+                              <label
+                                for="setting-title-animation"
+                                class="font-inter text-text-brand text-sm font-medium"
+                              >
+                                Title animation
+                              </label>
+                              <p class="text-text-brand-muted text-xs">
+                                Animate the title background and entry elements on the home page.
+                              </p>
+                            </div>
+                            <Switch
+                              id="setting-title-animation"
+                              checked={enableAnimations}
+                              onCheckedChange={toggleAnimations}
+                            />
+                          </div>
+                        {/if}
                         {#if pending}
                           <SettingsField
                             {field}

@@ -627,8 +627,8 @@ func (e *RedlibExtractor) OptionMetadata() []sdk.OptionMetadata {
 	return []sdk.OptionMetadata{
 		{
 			Key:         "domains",
-			Label:       "Extra domains",
-			Description: "Additional domains to match this extractor. They should take the form \"domain.tld\", e.g. \"redlib.example.com\".",
+			Label:       "Domains",
+			Description: "Override default domain list with this set of domains. They should take the form \"domain.tld\", e.g. \"redlib.example.com\".",
 			Default:     []string{},
 			Effect:      "runtime",
 			Schema: config.SettingSchema{

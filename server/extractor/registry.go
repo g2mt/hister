@@ -24,6 +24,7 @@ import (
 	"github.com/asciimoo/nogon/server/extractor/extractors/notion"
 	"github.com/asciimoo/nogon/server/extractor/extractors/org"
 	"github.com/asciimoo/nogon/server/extractor/extractors/reddit"
+	"github.com/asciimoo/nogon/server/extractor/extractors/redlib"
 	"github.com/asciimoo/nogon/server/extractor/extractors/stackexchange"
 	"github.com/asciimoo/nogon/server/extractor/extractors/twitter"
 	"github.com/asciimoo/nogon/server/extractor/extractors/wikipedia"
@@ -64,6 +65,7 @@ func DefaultExtractors() []Extractor {
 		&discourse.DiscourseExtractor{},
 		&jsonld.JSONLDExtractor{},
 		&reddit.RedditExtractor{},
+		&redlib.RedlibExtractor{},
 		&stackexchange.StackExchangeExtractor{},
 		&godoc.GoDocExtractor{},
 		&github.GitHubExtractor{},

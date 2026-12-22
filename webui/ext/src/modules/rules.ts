@@ -1,6 +1,7 @@
 export interface IndexingRules {
   allow: (RegExp | null)[];
   skip: (RegExp | null)[];
+  skipPatterns: string[];
 }
 
 export function compilePatterns(patterns: string[]): (RegExp | null)[] {
@@ -28,4 +29,16 @@ export function isURLSkipped(url: string, rules: IndexingRules): boolean {
 
 export function isPageSkipped(url: string, sourceURL: string, rules: IndexingRules): boolean {
   return isURLSkipped(url, rules) || isURLSkipped(sourceURL.split('#', 1)[0], rules);
+}
+
+export function matchingSkipPatterns(
+  url: string,
+  sourceURL: string,
+  rules: IndexingRules,
+): string[] {
+  const urls = [url, sourceURL.split('#', 1)[0]];
+  return rules.skipPatterns.filter((pattern, index) => {
+    const re = rules.skip[index];
+    return re !== null && urls.some((candidate) => re.test(candidate));
+  });
 }

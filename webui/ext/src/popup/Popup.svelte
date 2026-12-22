@@ -36,6 +36,7 @@
   let accessToken = $state('');
   let customHeaders: { name: string; value: string }[] = $state([]);
   let indexingEnabled = $state(true);
+  let indexingDelay = $state(0);
   let indexOnlyOnce = $state(false);
   let alwaysReindexSites = $state('');
   let showIndexedBadge = $state(false);
@@ -75,6 +76,7 @@
       'histerToken',
       'histerCustomHeaders',
       'indexingEnabled',
+      'indexingDelay',
       'indexOnlyOnce',
       'alwaysReindexSites',
       'histerLabel',
@@ -88,6 +90,9 @@
       accessToken = data['histerToken'] || '';
       customHeaders = Array.isArray(data['histerCustomHeaders']) ? data['histerCustomHeaders'] : [];
       indexingEnabled = data['indexingEnabled'] !== false;
+      const delaySeconds = Number(data['indexingDelay']);
+      indexingDelay =
+        Number.isFinite(delaySeconds) && delaySeconds > 0 ? Math.round(delaySeconds) : 0;
       indexOnlyOnce = data['indexOnlyOnce'] === true;
       alwaysReindexSites = data['alwaysReindexSites'] || '';
       showIndexedBadge = data['showIndexedBadge'] === true;
@@ -234,6 +239,17 @@
   function toggleIndexing() {
     chrome.storage.local.set({ indexingEnabled: indexingEnabled });
     setSuccessMessage(`Automatic indexing ${indexingEnabled ? 'enabled' : 'disabled'}`);
+  }
+
+  function saveIndexingDelay() {
+    const seconds = Number(indexingDelay);
+    indexingDelay = Number.isFinite(seconds)
+      ? Math.min(Math.max(Math.round(seconds), 0), 86400)
+      : 0;
+    chrome.storage.local.set({ indexingDelay });
+    setSuccessMessage(
+      indexingDelay > 0 ? `Indexing delayed by ${indexingDelay}s` : 'Indexing delay disabled',
+    );
   }
 
   function toggleShowIndexedBadge() {
@@ -491,6 +507,45 @@
           Automatic indexing
         </Label>
         <Switch id="indexing" bind:checked={indexingEnabled} onCheckedChange={toggleIndexing} />
+      </div>
+
+      <div class="mt-3 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1">
+            <Label
+              for="indexing-delay"
+              class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
+            >
+              Indexing delay
+            </Label>
+            <Tooltip.Provider delayDuration={0}>
+              <Tooltip.Root>
+                <Tooltip.Trigger aria-label="About indexing delay">
+                  <Info size={16} class="cursor-help" />
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content class="max-w-52 text-xs">
+                    Wait this many seconds of reading before indexing a page. Set to 0 to index
+                    immediately.
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </Tooltip.Provider>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <Input
+            id="indexing-delay"
+            type="number"
+            min="0"
+            max="86400"
+            step="1"
+            bind:value={indexingDelay}
+            onchange={saveIndexingDelay}
+            class="bg-page-bg border-nogon-indigo font-fira text-text-brand focus-visible:border-nogon-coral h-9 w-20 border-[3px] px-2 text-sm shadow-none transition-colors focus-visible:ring-0"
+          />
+          <span class="font-inter text-text-brand-muted text-xs">s</span>
+        </div>
       </div>
     </div>
 

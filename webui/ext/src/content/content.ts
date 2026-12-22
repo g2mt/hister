@@ -20,6 +20,8 @@ const challengeSelectors = [
   'script[id^="anubis_"]',
   // stackexchange
   'script[src^="/cdn-cgi/challenge-platform"]',
+  // gandalf
+  'form[method="post"][action="/_challenge"][name="challenge"] input[name="ip"]',
 ];
 
 type PageSnapshot = { state: PageState; data: PageData };
@@ -51,14 +53,7 @@ function isSupportedPage(): boolean {
 }
 
 function isBotChallengePage(): boolean {
-  if (!challengeSelectors.some((s) => document.querySelector(s))) return false;
-  const title = document.title?.toLowerCase() ?? '';
-  return (
-    title.includes('just a moment') ||
-    title.includes('checking your browser') ||
-    title.includes('please wait') ||
-    title.includes("making sure you're not a bot")
-  );
+  return challengeSelectors.some((s) => document.querySelector(s)));
 }
 
 function clearUpdateTimer() {

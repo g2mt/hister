@@ -502,6 +502,7 @@ test('popup rule checks include both the visited and canonical URLs', async () =
       sourceURL: b.sourceURL,
     });
     assert.equal(response.isSkipped, true);
+    assert.deepEqual(response.patterns, [pattern]);
   }
 });
 

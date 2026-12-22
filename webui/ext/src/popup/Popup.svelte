@@ -18,6 +18,7 @@
     ChevronDown,
     ChevronRight,
     TriangleAlert,
+    Trash2,
   } from '@lucide/svelte';
   import { slide } from 'svelte/transition';
   import { ModeWatcher, toggleMode, mode } from 'mode-watcher';
@@ -44,6 +45,7 @@
   let showSettings = $state(false);
   let showAlwaysReindexSites = $state(false);
   let isPageSkipped = $state(false);
+  let blockingRules = $state<string[]>([]);
   let tabURL = $state('');
   let sourceTabURL = $state('');
   let messageKey = $state(0); // to reappear message every time it is updated
@@ -153,7 +155,27 @@
         sourceURL: sourceTabURL,
       });
       isPageSkipped = response?.isSkipped === true;
-    } catch (_) {}
+      blockingRules = Array.isArray(response?.patterns) ? response.patterns : [];
+    } catch (_) {
+      blockingRules = [];
+    }
+  }
+
+  async function removeSkipRule(pattern: string) {
+    try {
+      const response = await chrome.runtime.sendMessage({
+        action: 'removeSkipRule',
+        pattern,
+      });
+      if (response?.ok) {
+        await checkTabSkipRule(tabURL);
+        setSuccessMessage('Indexing rule removed');
+      } else {
+        setErrorMessage(response?.error ?? 'Failed to remove indexing rule');
+      }
+    } catch (e: any) {
+      setErrorMessage(e.message ?? 'Failed to remove indexing rule');
+    }
   }
 
   async function save(e: Event) {
@@ -543,6 +565,38 @@
         >
           Index this page now
         </Button>
+        {#if blockingRules.length > 0}
+          <div class="mt-3">
+            <p
+              class="font-outfit text-text-brand-secondary mb-2 text-xs font-bold tracking-widest uppercase"
+            >
+              Blocking indexing rules
+            </p>
+            <ul class="space-y-1">
+              {#each blockingRules as rule}
+                <li
+                  class="border-brutal-border bg-page-bg flex items-center justify-between gap-2 border-[3px] px-2 py-1.5"
+                >
+                  <span
+                    class="font-fira text-text-brand min-w-0 flex-1 truncate text-xs"
+                    title={rule}
+                  >
+                    {rule}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    class="border-brutal-border font-outfit hover:border-nogon-rose text-nogon-rose h-7 w-7 shrink-0 border-[3px]"
+                    onclick={() => removeSkipRule(rule)}
+                    aria-label={`Remove indexing rule ${rule}`}
+                  >
+                    <Trash2 class="size-3.5" />
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
       </div>
 
       <!-- Label section -->

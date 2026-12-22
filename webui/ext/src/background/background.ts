@@ -252,6 +252,7 @@ chrome.webRequest?.onHeadersReceived.addListener(
 interface IndexingRules {
   allow: (RegExp | null)[];
   skip: (RegExp | null)[];
+  skipPatterns: string[];
 }
 
 interface IndexingRulesCache {
@@ -289,6 +290,14 @@ function isPageSkipped(url: string, sourceURL: string, rules: IndexingRules): bo
   return isURLSkipped(url, rules) || isURLSkipped(sourceURL.split('#', 1)[0], rules);
 }
 
+function matchingSkipPatterns(url: string, sourceURL: string, rules: IndexingRules): string[] {
+  const urls = [url, sourceURL.split('#', 1)[0]];
+  return rules.skipPatterns.filter((pattern, index) => {
+    const re = rules.skip[index];
+    return re !== null && urls.some((candidate) => re.test(candidate));
+  });
+}
+
 let indexingRulesFetch: Promise<IndexingRules> | null = null;
 
 async function fetchIndexingRules(
@@ -301,6 +310,7 @@ async function fetchIndexingRules(
   return {
     allow: compilePatterns(data.allow ?? []),
     skip: compilePatterns(data.skip ?? []),
+    skipPatterns: data.skip ?? [],
   };
 }
 
@@ -321,7 +331,7 @@ async function getIndexingRules(
     indexingRulesCache = { rules, timestamp: now };
     return rules;
   } catch (_) {
-    return indexingRulesCache?.rules ?? { allow: [], skip: [] };
+    return indexingRulesCache?.rules ?? { allow: [], skip: [], skipPatterns: [] };
   }
 }
 
@@ -398,6 +408,35 @@ async function saveSkipRule(
     if (!deleteResp.ok) {
       throw new Error(`Failed to delete documents: ${deleteResp.status}`);
     }
+  }
+  indexingRulesCache = null;
+}
+
+async function removeSkipRule(
+  baseURL: string,
+  customHeaders: CustomHeader[],
+  pattern: string,
+): Promise<void> {
+  const rulesResp = await fetchAPI(baseURL + 'api/rules', { customHeaders });
+  if (!rulesResp.ok) {
+    throw new Error(`Failed to fetch rules: ${rulesResp.status}`);
+  }
+  const rulesData = await rulesResp.json();
+  const existingSkip: string[] = rulesData.skip ?? [];
+  const existingPriority: string[] = rulesData.priority ?? [];
+  const existingVersioning: string[] = rulesData.versioning ?? [];
+  const newSkip = existingSkip.filter((existing) => existing !== pattern);
+  if (newSkip.length === existingSkip.length) return;
+  const saveResp = await fetchAPI(baseURL + 'api/rules', {
+    formData: {
+      skip: newSkip.join(' '),
+      priority: existingPriority.join(' '),
+      versioning: existingVersioning.join(' '),
+    },
+    customHeaders,
+  });
+  if (!saveResp.ok) {
+    throw new Error(`Failed to save rule: ${saveResp.status}`);
   }
   indexingRulesCache = null;
 }
@@ -927,15 +966,37 @@ function cjsMsgHandler(request, sender, sendResponse) {
         return;
       }
 
+      if (request.action === 'removeSkipRule') {
+        if (!u) {
+          sendResponse({ error: 'No server URL configured' });
+          return;
+        }
+        const baseURL = u.endsWith('/') ? u : u + '/';
+        (async () => {
+          try {
+            await removeSkipRule(baseURL, customHeaders, request.pattern);
+            sendResponse({ ok: true });
+            // Refresh the icon on the active tab immediately
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (tab?.id && tab.url) await updateTabIcon(tab.id, tab.url);
+          } catch (e) {
+            sendResponse({ error: e.message });
+          }
+        })();
+        return;
+      }
+
       if (request.action === 'checkSkipRule') {
         if (!u) {
-          sendResponse({ isSkipped: false });
+          sendResponse({ isSkipped: false, patterns: [] });
           return;
         }
         const baseURL = u.endsWith('/') ? u : u + '/';
         getIndexingRules(baseURL, customHeaders).then((rules) => {
+          const sourceURL = request.sourceURL ?? request.url;
           sendResponse({
-            isSkipped: isPageSkipped(request.url, request.sourceURL ?? request.url, rules),
+            isSkipped: isPageSkipped(request.url, sourceURL, rules),
+            patterns: matchingSkipPatterns(request.url, sourceURL, rules),
           });
         });
         return true;

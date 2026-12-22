@@ -53,7 +53,7 @@ function isSupportedPage(): boolean {
 }
 
 function isBotChallengePage(): boolean {
-  return challengeSelectors.some((s) => document.querySelector(s)));
+  return challengeSelectors.some((s) => document.querySelector(s));
 }
 
 function clearUpdateTimer() {

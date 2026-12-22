@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { Button } from '@hister/components/ui/button';
-  import { Input } from '@hister/components/ui/input';
-  import { Textarea } from '@hister/components/ui/textarea';
-  import { Label } from '@hister/components/ui/label';
-  import { Switch } from '@hister/components/ui/switch';
-  import * as Card from '@hister/components/ui/card';
+  import { Button } from '@nogon/components/ui/button';
+  import { Input } from '@nogon/components/ui/input';
+  import { Textarea } from '@nogon/components/ui/textarea';
+  import { Label } from '@nogon/components/ui/label';
+  import { Switch } from '@nogon/components/ui/switch';
+  import * as Card from '@nogon/components/ui/card';
   import SettingsInput from '../options/SettingsInput.svelte';
-  import * as Tooltip from '@hister/components/ui/tooltip';
-  import { SkipRuleActions, buildUrlSkipPattern, buildDomainSkipPattern } from '@hister/components';
+  import * as Tooltip from '@nogon/components/ui/tooltip';
+  import { SkipRuleActions, buildUrlSkipPattern, buildDomainSkipPattern } from '@nogon/components';
   import {
     Settings,
     Sun,

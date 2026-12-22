@@ -20,7 +20,12 @@ const bundle = await build({
 });
 const script = bundle.output.find((entry) => entry.type === 'chunk').code;
 
-function browser({ hidden = false, contentType = 'text/html', respond = true } = {}) {
+function browser({
+  hidden = false,
+  contentType = 'text/html',
+  respond = true,
+  storage = {},
+} = {}) {
   let now = 0;
   let nextTimer = 0;
   let onMessage;
@@ -29,6 +34,8 @@ function browser({ hidden = false, contentType = 'text/html', respond = true } =
   const messages = [];
   const reads = { text: 0, html: 0 };
   const delays = [];
+  const stored = { ...storage };
+  const storageListeners = [];
   const page = {
     url: 'https://example.com/article',
     title: 'Article',
@@ -92,10 +99,27 @@ function browser({ hidden = false, contentType = 'text/html', respond = true } =
       if (respond) callback?.({ status_code: 201 });
     },
   };
+  const local = {
+    get: (keys, callback) => {
+      const result = {};
+      for (const key of Array.isArray(keys) ? keys : [keys]) {
+        if (key in stored) result[key] = stored[key];
+      }
+      callback(result);
+    },
+    set: (values, callback) => {
+      Object.assign(stored, values);
+      callback?.();
+    },
+  };
+  const storageArea = {
+    local,
+    onChanged: { addListener: (fn) => storageListeners.push(fn) },
+  };
   vm.runInNewContext(script, {
     window,
     document,
-    chrome: { runtime },
+    chrome: { runtime, storage: storageArea },
     URL,
     Date: { now: () => now },
     console,
@@ -544,4 +568,41 @@ test('unsupported content is never extracted', () => {
   unsupported.advance(60_000);
   unsupported.reindex();
   assert.deepEqual(unsupported.reads, { text: 0, html: 0 });
+});
+
+test('indexing delay waits for the configured seconds of visible reading', () => {
+  const b = browser({ storage: { indexingDelay: 10 } });
+  b.advance(9_999);
+  assert.equal(b.messages.length, 0);
+  b.advance(1);
+  assert.equal(b.messages.length, 1);
+  assert.equal(b.messages[0].at, 10_000);
+});
+
+test('indexing delay does not count time spent in a hidden tab', () => {
+  const b = browser({ hidden: true, storage: { indexingDelay: 10 } });
+  b.advance(60_000);
+  assert.equal(b.messages.length, 0);
+  b.show();
+  b.advance(9_999);
+  assert.equal(b.messages.length, 0);
+  b.advance(1);
+  assert.equal(b.messages.length, 1);
+  assert.equal(b.messages[0].at, 70_000);
+});
+
+test('closing a page before the indexing delay elapses does not index it', () => {
+  const b = browser({ storage: { indexingDelay: 10 } });
+  b.advance(5_000);
+  b.leave();
+  assert.equal(b.messages.length, 0);
+});
+
+test('manual reindex ignores the indexing delay', () => {
+  const b = browser({ storage: { indexingDelay: 60 } });
+  b.advance(1_000);
+  assert.equal(b.messages.length, 0);
+  b.reindex();
+  assert.equal(b.messages.length, 1);
+  assert.equal(b.messages[0].request.action, 'reindex');
 });

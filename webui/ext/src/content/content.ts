@@ -9,6 +9,7 @@ import {
 
 const minimumUpdateInterval = 30 * 1000;
 const maximumPollInterval = 5 * 60 * 1000;
+const maximumIndexingDelay = 24 * 60 * 60 * 1000;
 const previewCheckInterval = 5 * 60 * 1000;
 const navigationDebounce = 1000;
 const supportedContentTypes = new Set(['text/html', 'application/xhtml+xml', 'text/plain']);
@@ -39,6 +40,57 @@ let started = false;
 let pageLeaving = false;
 let submissionNumber = 0;
 let challengeDetected = false;
+let indexingDelayMs = 0;
+let readStartedAt: number | null = null;
+let readElapsedMs = 0;
+
+function parseIndexingDelay(value: unknown): number {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.min(Math.round(seconds * 1000), maximumIndexingDelay);
+}
+
+// The delay counts only time the page is actually visible, so a tab opened in
+// the background does not index before it has been read.
+function startReadTimer() {
+  readElapsedMs = 0;
+  readStartedAt = document.hidden ? null : Date.now();
+}
+
+function syncReadTimer() {
+  if (readStartedAt !== null) {
+    readElapsedMs += Date.now() - readStartedAt;
+    readStartedAt = null;
+  }
+  if (!document.hidden) readStartedAt = Date.now();
+}
+
+function delayRemaining(): number {
+  if (indexingDelayMs <= 0) return 0;
+  const elapsed = readElapsedMs + (readStartedAt !== null ? Date.now() - readStartedAt : 0);
+  return Math.max(0, indexingDelayMs - elapsed);
+}
+
+function loadIndexingDelay(callback: () => void) {
+  let storage: typeof chrome.storage.local | undefined;
+  try {
+    storage = chrome.storage?.local;
+  } catch (_) {
+    storage = undefined;
+  }
+  if (!storage) {
+    callback();
+    return;
+  }
+  try {
+    storage.get(['indexingDelay'], (data) => {
+      indexingDelayMs = parseIndexingDelay(data?.indexingDelay);
+      callback();
+    });
+  } catch (_) {
+    callback();
+  }
+}
 
 function isContextValid(): boolean {
   try {
@@ -72,7 +124,12 @@ function scheduleUpdate(delay: number) {
   if (pageLeaving || document.hidden || !isContextValid()) return;
   updateTimer = setTimeout(
     update,
-    Math.max(delay, cooldown(), lastCaptureAt + minimumUpdateInterval - Date.now()),
+    Math.max(
+      delay,
+      cooldown(),
+      lastCaptureAt + minimumUpdateInterval - Date.now(),
+      delayRemaining(),
+    ),
   );
 }
 
@@ -143,6 +200,11 @@ function submit(
 function update() {
   updateTimer = null;
   if (pageLeaving || document.hidden || !isContextValid()) return;
+  const remaining = delayRemaining();
+  if (remaining > 0) {
+    scheduleUpdate(remaining);
+    return;
+  }
   try {
     const snapshot = capture();
     if (snapshot) {
@@ -178,7 +240,8 @@ function enableMonitoring() {
 function start() {
   if (started || !isContextValid() || !isSupportedPage()) return;
   enableMonitoring();
-  scheduleUpdate(0);
+  startReadTimer();
+  loadIndexingDelay(() => scheduleUpdate(0));
 }
 
 if (document.readyState === 'complete') {
@@ -197,6 +260,7 @@ if (typeof window.navigation !== 'undefined') {
 
 document.addEventListener('visibilitychange', () => {
   if (!started || pageLeaving || !isContextValid()) return;
+  syncReadTimer();
   clearUpdateTimer();
   pendingHiddenSnapshot = null;
   if (!document.hidden) {
@@ -218,7 +282,13 @@ document.addEventListener('visibilitychange', () => {
     updateTimer = null;
     const snapshot = pendingHiddenSnapshot;
     pendingHiddenSnapshot = null;
-    if (snapshot && snapshot.state.url !== skippedUrl && isContextValid()) submit(snapshot);
+    if (
+      snapshot &&
+      delayRemaining() === 0 &&
+      snapshot.state.url !== skippedUrl &&
+      isContextValid()
+    )
+      submit(snapshot);
   };
   if (cooldown() === 0) flush();
   else updateTimer = setTimeout(flush, cooldown());
@@ -238,18 +308,32 @@ window.addEventListener('pagehide', () => {
     console.log('failed to extract final page data:', error);
   }
   // Hand the snapshot to the background process before this context disappears.
-  // Closing or navigating away is an exception to the automatic update interval.
-  if (snapshot && snapshot.state.url !== skippedUrl) submit(snapshot);
+  // Closing or navigating away is an exception to the automatic update interval,
+  // but not to the indexing delay: a page that was not read long enough is not
+  // indexed at all.
+  if (snapshot && snapshot.state.url !== skippedUrl && delayRemaining() === 0) submit(snapshot);
 });
 
 window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return;
   pageLeaving = false;
   if (started) {
+    syncReadTimer();
     pollInterval = minimumUpdateInterval;
     scheduleUpdate(navigationDebounce);
   }
 });
+
+try {
+  chrome.storage?.onChanged?.addListener((changes, area) => {
+    if (area !== 'local' || !('indexingDelay' in changes)) return;
+    indexingDelayMs = parseIndexingDelay(changes.indexingDelay.newValue);
+    if (started && !pageLeaving && !document.hidden) {
+      pollInterval = minimumUpdateInterval;
+      scheduleUpdate(navigationDebounce);
+    }
+  });
+} catch (_) {}
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (!request) return;

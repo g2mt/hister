@@ -220,6 +220,7 @@
   const showSuggestions = $derived(
     preferences.sessionStatus !== 'loading' && suggestionsPreference.value,
   );
+  const enableAnimations = $state(localStorage.getItem('hister-enable-animations') !== 'false');
 
   let resultsViewport: HTMLElement | null = $state(null);
   let previewReturn: { query: string; scrollTop: number; result: DisplayResult } | undefined;
@@ -1584,7 +1585,7 @@
   function startHeroAnimations() {
     cleanupAnimations();
 
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!enableAnimations || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
 

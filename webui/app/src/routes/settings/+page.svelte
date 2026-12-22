@@ -11,6 +11,7 @@
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import * as Dialog from '@nogon/components/ui/dialog';
   import { ChevronDown, Search, TriangleAlert } from '@lucide/svelte';
+  import { Switch } from '@nogon/components/ui/switch';
   import { redirectToAuth } from '#lib/auth-navigation.js';
   import SettingsField from '#lib/components/SettingsField.svelte';
   import SettingsAccess from '#lib/components/SettingsAccess.svelte';
@@ -46,6 +47,17 @@
   const editCount = $derived(workflow.editedPaths.size);
   let searchQuery = $state('');
   let summaryOpen = $state(false);
+  let enableAnimations = $state(
+    typeof localStorage !== 'undefined' &&
+      localStorage.getItem('hister-enable-animations') !== 'false',
+  );
+
+  function toggleAnimations() {
+    enableAnimations = !enableAnimations;
+    try {
+      localStorage.setItem('hister-enable-animations', String(enableAnimations));
+    } catch {}
+  }
   const sidebarLayout = new MediaQuery('(min-width: 64rem)');
   const categories = $derived([...new Set(settings?.fields.map((field) => field.category) ?? [])]);
   const settingsUrl = $derived(page.shallow?.url ?? page.url);
@@ -507,6 +519,28 @@
                             onUndoRemoval={() => workflow.undoRemoval()}
                             onEdit={(edit) => workflow.update(field.path, edit)}
                           />{/if}
+                        {#if field.path === 'app.title'}
+                          <div
+                            class="flex items-center justify-between border-border-brand-muted border-b px-4 py-3 md:px-6"
+                          >
+                            <div class="min-w-0 flex-1">
+                              <label
+                                for="setting-title-animation"
+                                class="font-inter text-text-brand text-sm font-medium"
+                              >
+                                Title animation
+                              </label>
+                              <p class="text-text-brand-muted text-xs">
+                                Animate the title background and entry elements on the home page.
+                              </p>
+                            </div>
+                            <Switch
+                              id="setting-title-animation"
+                              checked={enableAnimations}
+                              onCheckedChange={toggleAnimations}
+                            />
+                          </div>
+                        {/if}
                         {#if pending}
                           <SettingsField
                             {field}

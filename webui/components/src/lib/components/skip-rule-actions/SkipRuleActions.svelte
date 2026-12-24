@@ -10,7 +10,7 @@
   }
 
   let { onAddSkipRule, urlLabel = 'This URL', class: className = '' }: Props = $props();
-  let deleteMatches = $state(false);
+  let deleteMatches = $state(true);
 </script>
 
 <div class={className}>

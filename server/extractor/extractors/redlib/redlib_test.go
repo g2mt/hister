@@ -131,14 +131,18 @@ func TestExtractRedlibPost(t *testing.T) {
 			t.Errorf("indexed text contains %q:\n%s", unwanted, d.Text)
 		}
 	}
+	if got, want := d.Text, "Post body.\nRead the rules.\n\nA durable parser"; !strings.HasPrefix(got, want) {
+		t.Errorf("indexed text does not start with the post description: %q", got)
+	}
 	for key, want := range map[string]any{
-		"type":      "redlib",
-		"author":    "post_author",
-		"subreddit": "r/golang",
-		"published": "2026-08-12T10:00:00Z",
-		"score":     "42",
-		"post_id":   "abc123",
-		"comments":  0,
+		"type":        "redlib",
+		"description": "Post body.\nRead the rules.",
+		"author":      "post_author",
+		"subreddit":   "r/golang",
+		"published":   "2026-08-12T10:00:00Z",
+		"score":       "42",
+		"post_id":     "abc123",
+		"comments":    0,
 	} {
 		if got := d.Metadata[key]; got != want {
 			t.Errorf("Metadata[%q] = %#v, want %#v", key, got, want)
@@ -269,11 +273,12 @@ func TestExtractRedlibPostWithComments(t *testing.T) {
 		t.Fatalf("comment count = %#v, want %v", got, want)
 	}
 	for key, want := range map[string]any{
-		"type":      "redlib",
-		"author":    "post_author",
-		"subreddit": "r/golang",
-		"score":     "42",
-		"post_id":   "abc123",
+		"type":        "redlib",
+		"description": "Post body.",
+		"author":      "post_author",
+		"subreddit":   "r/golang",
+		"score":       "42",
+		"post_id":     "abc123",
 	} {
 		if got := d.Metadata[key]; got != want {
 			t.Errorf("Metadata[%q] = %#v, want %#v", key, got, want)

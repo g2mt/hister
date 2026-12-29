@@ -182,6 +182,7 @@ func (e *RedlibExtractor) Extract(d *sdk.Document) sdk.ExtractResult {
 		d.Metadata = make(map[string]any)
 	}
 	d.Metadata["type"] = "redlib"
+	setMetadata(d.Metadata, "description", post.BodyText)
 	setMetadata(d.Metadata, "author", post.Author)
 	setMetadata(d.Metadata, "subreddit", post.Subreddit)
 	setMetadata(d.Metadata, "published", post.Published)
@@ -462,6 +463,12 @@ func redlibCommentID(root *goquery.Selection) string {
 // redlibPostText formats the post as plain text for indexing.
 func redlibPostText(post *redlibPost) string {
 	var b strings.Builder
+	// Lead with the post body so search result snippets show the post
+	// description instead of its metadata or comments.
+	if post.BodyText != "" {
+		b.WriteString(post.BodyText)
+		b.WriteString("\n\n")
+	}
 	b.WriteString(post.Title)
 	if post.Author != "" {
 		b.WriteString("\nsubmitted by ")
@@ -478,10 +485,6 @@ func redlibPostText(post *redlibPost) string {
 	if post.Flair != "" {
 		b.WriteString("\nflair: ")
 		b.WriteString(post.Flair)
-	}
-	if post.BodyText != "" {
-		b.WriteString("\n\n")
-		b.WriteString(post.BodyText)
 	}
 	if post.Link != "" {
 		b.WriteString("\n\nlink: ")

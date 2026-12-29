@@ -39,7 +39,8 @@ func (c *Config) ManagedSelectionsEqual(other *Config) bool {
 // ErrManagedRecovery means the confirmed file could not be durably restored.
 var ErrManagedRecovery = errors.New("managed configuration recovery failed; inspect config.web.yml before restarting")
 
-var errManagedNotRegular = errors.New("managed configuration must be a regular file")
+// ErrManagedRecovery means the canonical path of the configuration is not a regular file.
+var ErrManagedNotRegular = errors.New("managed configuration must be a regular file")
 
 // ErrManagedConflict prevents replacing an unseen external selection.
 var ErrManagedConflict = errors.New("configuration sources changed; reload and read settings again")
@@ -150,7 +151,7 @@ func resolveManagedFile(path string) (string, bool, error) {
 		}
 	}
 	if !info.Mode().IsRegular() {
-		return path, true, errManagedNotRegular
+		return path, true, ErrManagedNotRegular
 	}
 	return path, true, nil
 }
@@ -287,7 +288,7 @@ func (inputs *configInputs) loadManaged(directory string) error {
 		if dirInfo, statErr := os.Stat(directory); statErr == nil && !dirInfo.IsDir() {
 			return fmt.Errorf("app.directory %q is not a directory", directory)
 		}
-		if errors.Is(err, errManagedNotRegular) {
+		if errors.Is(err, ErrManagedNotRegular) {
 			return fmt.Errorf("managed configuration %s must be a regular file", name)
 		}
 		return fmt.Errorf("read managed configuration %q: %w; check app.directory or NOGON_DATA_DIR", name, err)

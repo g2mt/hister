@@ -479,6 +479,58 @@ func TestManagedConfigurationLoading(t *testing.T) {
 	}
 }
 
+func TestManagedConfigurationFollowsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HISTER_DATA_DIR", dir)
+	filename := filepath.Join(dir, "config.yml")
+	if err := os.WriteFile(filename, []byte("# Reference only\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	targetDir := filepath.Join(dir, "shared")
+	if err := os.Mkdir(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(targetDir, "config.web.yml")
+	const web = "app:\n  title: Linked title\n"
+	if err := os.WriteFile(target, []byte(web), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "config.web.yml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	cfg, _, err := LoadForInspection(filename, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.App.Title != "Linked title" {
+		t.Fatalf("linked managed file was not loaded: %q", cfg.App.Title)
+	}
+	next, fields := cfg.PrepareDraft([]SettingEdit{{Path: "app.title", Action: "set", Value: json.RawMessage(`"Saved through link"`)}})
+	if len(fields) != 0 {
+		t.Fatal(fields)
+	}
+	staged, err := next.StageManaged()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = staged.Commit()
+	closeErr := staged.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("save managed settings through symlink: %v, cleanup: %v", err, closeErr)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("saving replaced the managed symlink: %v, %v", info, err)
+	}
+	if got, err := os.ReadFile(target); err != nil || !strings.Contains(string(got), "Saved through link") {
+		t.Fatalf("saving did not update the symlink target: %q, %v", got, err)
+	}
+	restarted, _, err := LoadForInspection(filename, true)
+	if err != nil || restarted.App.Title != "Saved through link" {
+		t.Fatalf("restart did not load the updated symlink target: %v", err)
+	}
+}
+
 func TestManagedConfigurationCollections(t *testing.T) {
 	for _, tc := range []struct {
 		name, main, web, env string

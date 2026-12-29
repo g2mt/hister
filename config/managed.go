@@ -39,6 +39,8 @@ func (c *Config) ManagedSelectionsEqual(other *Config) bool {
 // ErrManagedRecovery means the confirmed file could not be durably restored.
 var ErrManagedRecovery = errors.New("managed configuration recovery failed; inspect config.web.yml before restarting")
 
+var errManagedNotRegular = errors.New("managed configuration must be a regular file")
+
 // ErrManagedConflict prevents replacing an unseen external selection.
 var ErrManagedConflict = errors.New("configuration sources changed; reload and read settings again")
 
@@ -47,6 +49,7 @@ var ErrManagedConflict = errors.New("configuration sources changed; reload and r
 type ManagedWrite struct {
 	candidate     *Config
 	managed       map[string]any
+	path          string
 	staged        string
 	previous      string
 	directory     *os.File
@@ -85,24 +88,38 @@ func (c *Config) StageManaged() (*ManagedWrite, error) {
 	if err != nil {
 		return nil, err
 	}
-	previous, exists, err := readManagedFile(name)
+	target, exists, err := resolveManagedFile(name)
 	if err != nil {
 		return nil, err
+	}
+	var previous []byte
+	if exists {
+		previous, err = os.ReadFile(target)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if managedFileDigest(previous, exists) != c.composition.managedDigest {
 		return nil, ErrManagedConflict
 	}
-	directory, err := os.Open(c.App.Directory)
+	// Write through symlinks so a user-managed config.web.yml link keeps
+	// pointing at the file they edit.
+	directoryPath := filepath.Dir(target)
+	directory, err := os.Open(directoryPath)
 	if err != nil {
 		return nil, err
 	}
 	w := &ManagedWrite{
-		candidate: c, managed: managed, directory: directory, digest: sha256.Sum256(raw),
+		candidate:     c,
+		managed:       managed,
+		path:          target,
+		directory:     directory,
+		digest:        sha256.Sum256(raw),
 		syncDirectory: func() error { return syncManagedDirectory(directory) },
 	}
-	w.staged, err = stageManagedFile(c.App.Directory, ".config.web-*", raw)
+	w.staged, err = stageManagedFile(directoryPath, ".config.web-*", raw)
 	if err == nil && exists {
-		w.previous, err = stageManagedFile(c.App.Directory, ".config.web-recovery-*", previous)
+		w.previous, err = stageManagedFile(directoryPath, ".config.web-recovery-*", previous)
 	}
 	if err != nil {
 		_ = w.Close()
@@ -111,16 +128,37 @@ func (c *Config) StageManaged() (*ManagedWrite, error) {
 	return w, nil
 }
 
-func readManagedFile(path string) ([]byte, bool, error) {
+// resolveManagedFile follows a final symlink so a readable config.web.yml link
+// loads and saves through to its target. A dangling link remains an error rather
+// than silently selecting a different path.
+func resolveManagedFile(path string) (string, bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return path, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return path, false, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return path, false, err
+		}
+		info, err = os.Stat(path)
+		if err != nil {
+			return path, false, err
+		}
 	}
 	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("managed configuration must be a regular file")
+		return path, true, errManagedNotRegular
+	}
+	return path, true, nil
+}
+
+func readManagedFile(path string) ([]byte, bool, error) {
+	path, exists, err := resolveManagedFile(path)
+	if err != nil || !exists {
+		return nil, exists, err
 	}
 	raw, err := os.ReadFile(path)
 	return raw, true, err
@@ -151,26 +189,33 @@ func stageManagedFile(directory, pattern string, raw []byte) (string, error) {
 // directory synchronization fails, restore the previous bytes before returning.
 func (w *ManagedWrite) Commit() error {
 	path := w.candidate.FullPath("config.web.yml")
-	raw, exists, err := readManagedFile(path)
+	target, _, err := resolveManagedFile(path)
+	if err != nil {
+		return err
+	}
+	if target != w.path {
+		return ErrManagedConflict
+	}
+	raw, exists, err := readManagedFile(w.path)
 	if err != nil {
 		return err
 	}
 	if managedFileDigest(raw, exists) != w.candidate.composition.managedDigest {
 		return ErrManagedConflict
 	}
-	if err := replaceManagedFile(w.staged, path); err != nil {
+	if err := replaceManagedFile(w.staged, w.path); err != nil {
 		return err
 	}
 	w.staged = ""
 	if err := w.syncDirectory(); err != nil {
 		var restoreErr error
 		if w.previous != "" {
-			restoreErr = replaceManagedFile(w.previous, path)
+			restoreErr = replaceManagedFile(w.previous, w.path)
 			if restoreErr == nil {
 				w.previous = ""
 			}
 		} else {
-			restoreErr = os.Remove(path)
+			restoreErr = os.Remove(w.path)
 		}
 		if restoreErr = errors.Join(restoreErr, w.syncDirectory()); restoreErr != nil {
 			w.keepRecovery = true
@@ -203,20 +248,30 @@ func (w *ManagedWrite) Close() error {
 }
 
 // DiscardManagedStaging removes interrupted, unconfirmed writes on startup.
-// Call only after acquiring exclusive runtime storage. Recovery copies are kept
-// for manual repair and neither kind of file is an input to configuration loading.
+// It checks the data directory and the resolved target directory so symlinked
+// managed files leave no staging behind. Call only after acquiring exclusive
+// runtime storage. Recovery copies are kept for manual repair and neither kind
+// of file is an input to configuration loading.
 func (c *Config) DiscardManagedStaging() error {
-	entries, err := os.ReadDir(c.App.Directory)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		suffix, ok := strings.CutPrefix(entry.Name(), ".config.web-")
-		if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" || !entry.Type().IsRegular() {
-			continue
+	directories := []string{c.App.Directory}
+	if target, _, err := resolveManagedFile(c.FullPath("config.web.yml")); err == nil {
+		if directory := filepath.Dir(target); directory != c.App.Directory {
+			directories = append(directories, directory)
 		}
-		if err := os.Remove(c.FullPath(entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+	}
+	for _, directory := range directories {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
 			return err
+		}
+		for _, entry := range entries {
+			suffix, ok := strings.CutPrefix(entry.Name(), ".config.web-")
+			if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" || !entry.Type().IsRegular() {
+				continue
+			}
+			if err := os.Remove(filepath.Join(directory, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -226,21 +281,25 @@ func (c *Config) DiscardManagedStaging() error {
 // selects the setting. Reading configuration never rewrites either file.
 func (inputs *configInputs) loadManaged(directory string) error {
 	name := filepath.Join(directory, "config.web.yml")
-	info, err := os.Lstat(name)
+	resolved, exists, err := resolveManagedFile(name)
 	if err != nil {
 		// Windows can report a path through a regular file as missing.
 		if dirInfo, statErr := os.Stat(directory); statErr == nil && !dirInfo.IsDir() {
 			return fmt.Errorf("app.directory %q is not a directory", directory)
 		}
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+		if errors.Is(err, errManagedNotRegular) {
+			return fmt.Errorf("managed configuration %s must be a regular file", name)
 		}
 		return fmt.Errorf("read managed configuration %q: %w; check app.directory or NOGON_DATA_DIR", name, err)
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("managed configuration %s must be a regular file", name)
+	if !exists {
+		// Windows can report a path through a regular file as missing.
+		if dirInfo, statErr := os.Stat(directory); statErr == nil && !dirInfo.IsDir() {
+			return fmt.Errorf("app.directory %q is not a directory", directory)
+		}
+		return nil
 	}
-	raw, err := os.ReadFile(name)
+	raw, err := os.ReadFile(resolved)
 	if err != nil {
 		return fmt.Errorf("read managed configuration %s: %w", name, err)
 	}
